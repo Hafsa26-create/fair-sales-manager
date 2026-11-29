@@ -627,7 +627,10 @@ if (!fairs.length) {
                     await loadCorrectionRequests();
                     break;
                 case "personal":
-                    await loadSalesBreakdowns(currentFairId);
+                    await Promise.all([
+                        loadGlobalInventory(),
+                        loadSalesBreakdowns(currentFairId)
+                    ]);
                     break;
                 case "settings":
                     break;
