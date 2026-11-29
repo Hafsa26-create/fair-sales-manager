@@ -11,7 +11,7 @@
     const ownerSectionLoadPromises = new Map();
 
     function showOwnerPage(page) {
-        const pages = ["dashboard", "sales-activity", "employee-sales", "fair-sales", "total-sales", "products", "employees", "finance", "personal", "settings"];
+        const pages = ["dashboard", "sales-activity", "employee-sales", "fair-sales", "products", "employees", "finance", "personal", "settings"];
         const selected = pages.includes(page) ? page : null;
         activeOwnerPage = selected;
         const backButton = document.getElementById("ownerBackToSections");
@@ -426,6 +426,38 @@
     // 4. FAIR LOADING & SELECTION
     // ========================================
 
+    function localDateKey(date = new Date()) {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const dayOfMonth = String(date.getDate()).padStart(2, "0");
+        return `${year}-${month}-${dayOfMonth}`;
+    }
+
+    function isFairActive(item, today = localDateKey()) {
+        return Boolean(item?.start_date && item?.end_date &&
+            item.start_date <= today && item.end_date >= today);
+    }
+
+    function getActiveFairs() {
+        const today = localDateKey();
+        return fairs.filter(item => isFairActive(item, today));
+    }
+
+    let fairDateRefreshTimer = null;
+    function scheduleFairDateRefresh() {
+        if (fairDateRefreshTimer) clearTimeout(fairDateRefreshTimer);
+        const now = new Date();
+        const nextMidnight = new Date(now);
+        nextMidnight.setHours(24, 0, 1, 0);
+        fairDateRefreshTimer = setTimeout(async () => {
+            try {
+                if (user) await loadFairs();
+            } catch (error) {
+                console.warn("Could not refresh active fair at date change:", error);
+            }
+        }, Math.max(1000, nextMidnight.getTime() - now.getTime()));
+    }
+
     async function loadFairs() {
         try {
             // Fair records and the current user's memberships are independent;
@@ -476,14 +508,16 @@ if (manageFairSelect) {
 }
 
 
-        $("fairSelect").innerHTML = fairs.length
-            ? fairs
+        const activeFairs = getActiveFairs();
+        $("fairSelect").innerHTML = activeFairs.length
+            ? activeFairs
                 .map(
                     (f) =>
                         `<option value="${f.id}">${esc(f.name)}</option>`
                 )
                 .join("")
-            : '<option value="">No fair assigned yet</option>';
+            : '<option value="">No Active Fair</option>';
+        $("fairSelect").disabled = activeFairs.length === 0;
 if (!fairs.length) {
     fair = null;
 
@@ -514,12 +548,13 @@ if (!fairs.length) {
     return;
 }
         const snapshot = await getSnapshot(user.id);
-        const selectedFairId = fairs.some(item => item.id === snapshot?.selectedFairId)
+        const selectedFairId = activeFairs.some(item => item.id === snapshot?.selectedFairId)
             ? snapshot.selectedFairId
-            : fairs[0].id;
+            : activeFairs[0]?.id || null;
 
-        $("fairSelect").value = selectedFairId;
+        $("fairSelect").value = selectedFairId || "";
         await chooseFair(selectedFairId);
+        scheduleFairDateRefresh();
     }
 
     function toggle() {
@@ -542,11 +577,23 @@ if (!fairs.length) {
 
         $("subtitle").textContent = fair
             ? `${fair.name} · ${day(fair.start_date)} to ${day(fair.end_date)}`
-            : "Create a fair or ask the owner to add you.";
+            : role === "owner"
+                ? "No Active Fair · Fair details will appear when a fair is running."
+                : "No Active Fair · Please contact the owner.";
 
         $("nofair").textContent = fair
             ? ""
-            : "No fair selected.";
+            : role === "owner"
+                ? "No Active Fair. Previous fair details are hidden."
+                : "No Active Fair. Sales entry is currently unavailable.";
+
+        document.querySelectorAll("#ownerNavigation [data-owner-page]").forEach(button => {
+            const page = button.dataset.ownerPage;
+            button.classList.toggle("hidden", page === "total-sales" || (!fair && page !== "settings"));
+        });
+        const totalSalesSection = document.querySelector('#owner > [data-owner-page="total-sales"]');
+        if (totalSalesSection) totalSalesSection.classList.add("hidden");
+        if (!fair && role === "owner") showOwnerPage(null);
     }
 
     async function syncGlobalPriceCodesToFair(fairId) {
@@ -654,8 +701,9 @@ if (!fairs.length) {
             channel = null;
         }
 
-        fair = fairs.find((f) => f.id === id) || null;
-        role = fair?.role || null;
+        const requestedFair = fairs.find((f) => f.id === id) || null;
+        fair = requestedFair && isFairActive(requestedFair) ? requestedFair : null;
+        role = fair?.role || fairs[0]?.role || role || null;
         finance = null;
         salesPage = 0;
         expensesPage = 0;
@@ -663,20 +711,21 @@ if (!fairs.length) {
         products = [];
         ownerSectionLoadPromises.clear();
 
-        if (fair && user) {
+        if (user) {
             const snapshot = await getSnapshot(user.id) || {
                 userId: user.id, fairs, productsByFair: {}
             };
             snapshot.fairs = fairs;
-            snapshot.selectedFairId = fair.id;
+            snapshot.selectedFairId = fair?.id || null;
             snapshot.productsByFair = snapshot.productsByFair || {};
             await saveSnapshot(snapshot);
         }
 
+        showOwnerPage(null);
         toggle();
 
         if (!fair) {
-            $("fairSalesBreakdown").innerHTML = '<p class="muted">Please select a fair to view its sales breakdown.</p>';
+            $("fairSalesBreakdown").innerHTML = '<p class="muted">No Active Fair. Fair sales details will appear here when a fair is running.</p>';
             return;
         }
 
@@ -1160,7 +1209,9 @@ if (!fairs.length) {
     }
 
     async function loadTotalSalesOverview() {
-        if (role !== "owner" || !user) return;
+        // This report combines multiple fairs, so it is intentionally unavailable
+        // in the active-fair-only dashboard.
+        if (role !== "owner" || !user || !fair || !isFairActive(fair)) return;
 
         const ownerFairs = fairs.filter(item => item.role === "owner");
         const fairTotals = await Promise.all(ownerFairs.map(async item => {
