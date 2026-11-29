@@ -509,15 +509,29 @@ if (manageFairSelect) {
 
 
         const activeFairs = getActiveFairs();
-        $("fairSelect").innerHTML = activeFairs.length
-            ? activeFairs
-                .map(
-                    (f) =>
-                        `<option value="${f.id}">${esc(f.name)}</option>`
-                )
-                .join("")
-            : '<option value="">No Active Fair</option>';
-        $("fairSelect").disabled = activeFairs.length === 0;
+        const previousFairs = fairs.filter(item =>
+            item.role === "owner" && item.end_date && item.end_date < localDateKey()
+        );
+        if (fairs.some(item => item.role === "owner")) {
+            $("fairSelect").innerHTML =
+                '<option value="">No Active Fair</option>' +
+                (activeFairs.length
+                    ? '<optgroup label="Active fairs">' + activeFairs
+                        .map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join("") +
+                      '</optgroup>'
+                    : '') +
+                (previousFairs.length
+                    ? '<optgroup label="Previous fair history">' + previousFairs
+                        .map(f => `<option value="${esc(f.id)}">${esc(f.name)} · ${esc(day(f.start_date))}</option>`).join("") +
+                      '</optgroup>'
+                    : '');
+            $("fairSelect").disabled = false;
+        } else {
+            $("fairSelect").innerHTML = activeFairs.length
+                ? activeFairs.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join("")
+                : '<option value="">No Active Fair</option>';
+            $("fairSelect").disabled = activeFairs.length === 0;
+        }
 if (!fairs.length) {
     fair = null;
 
@@ -547,13 +561,10 @@ if (!fairs.length) {
 
     return;
 }
-        const snapshot = await getSnapshot(user.id);
-        const selectedFairId = activeFairs.some(item => item.id === snapshot?.selectedFairId)
-            ? snapshot.selectedFairId
-            : activeFairs[0]?.id || null;
-
+        const selectedFairId = activeFairs[0]?.id || null;
         $("fairSelect").value = selectedFairId || "";
         await chooseFair(selectedFairId);
+        if (role === "owner" && !selectedFairId) await loadGlobalInventory();
         scheduleFairDateRefresh();
     }
 
@@ -584,12 +595,16 @@ if (!fairs.length) {
         $("nofair").textContent = fair
             ? ""
             : role === "owner"
-                ? "No Active Fair. Previous fair details are hidden."
+                ? "No Active Fair. Personal Sales, Stock and Product Codes remain available. Select a previous fair above to view its history."
                 : "No Active Fair. Sales entry is currently unavailable.";
 
+        const fairDependentPages = new Set([
+            "dashboard", "sales-activity", "employee-sales", "fair-sales",
+            "total-sales", "employees", "finance"
+        ]);
         document.querySelectorAll("#ownerNavigation [data-owner-page]").forEach(button => {
             const page = button.dataset.ownerPage;
-            button.classList.toggle("hidden", page === "total-sales" || (!fair && page !== "settings"));
+            button.classList.toggle("hidden", page === "total-sales" || (!fair && fairDependentPages.has(page)));
         });
         const totalSalesSection = document.querySelector('#owner > [data-owner-page="total-sales"]');
         if (totalSalesSection) totalSalesSection.classList.add("hidden");
@@ -638,8 +653,10 @@ if (!fairs.length) {
     }
 
     async function loadOwnerSection(page, force = false) {
-        if (role !== "owner" || !fair || !page) return;
-        const currentFairId = fair.id;
+        if (role !== "owner" || !page) return;
+        const fairIndependentPages = new Set(["products", "personal", "settings"]);
+        if (!fair && !fairIndependentPages.has(page)) return;
+        const currentFairId = fair?.id || "no-active-fair";
         const key = currentFairId + ":" + page;
         if (!force && ownerSectionLoadPromises.has(key)) {
             return ownerSectionLoadPromises.get(key);
@@ -668,7 +685,8 @@ if (!fairs.length) {
                     await loadTotalSalesOverview();
                     break;
                 case "products":
-                    await Promise.all([loadGlobalInventory(), loadProducts()]);
+                    await loadGlobalInventory();
+                    await loadProducts();
                     break;
                 case "employees":
                     await loadCorrectionRequests();
@@ -676,13 +694,13 @@ if (!fairs.length) {
                 case "personal":
                     await Promise.all([
                         loadGlobalInventory(),
-                        loadSalesBreakdowns(currentFairId)
+                        loadSalesBreakdowns(fair ? currentFairId : null)
                     ]);
                     break;
                 case "settings":
                     break;
             }
-            if (!fair || fair.id !== currentFairId) return;
+            if (currentFairId !== "no-active-fair" && (!fair || fair.id !== currentFairId)) return;
         })();
 
         ownerSectionLoadPromises.set(key, task);
@@ -702,8 +720,12 @@ if (!fairs.length) {
         }
 
         const requestedFair = fairs.find((f) => f.id === id) || null;
-        fair = requestedFair && isFairActive(requestedFair) ? requestedFair : null;
-        role = fair?.role || fairs[0]?.role || role || null;
+        const canViewFair = requestedFair && (
+            isFairActive(requestedFair) ||
+            (requestedFair.role === "owner" && requestedFair.end_date < localDateKey())
+        );
+        fair = canViewFair ? requestedFair : null;
+        role = requestedFair?.role || fairs[0]?.role || role || null;
         finance = null;
         salesPage = 0;
         expensesPage = 0;
@@ -904,6 +926,27 @@ if (!fairs.length) {
     });
 
     async function loadProducts() {
+        if (role === "owner" && !fair) {
+            products = [];
+            $("productSelect").innerHTML = '<option value="">Choose product</option>';
+            $("productList").innerHTML = globalCatalog.length ? globalCatalog.map(item => `
+                <div class="product-row">
+                    <span>
+                        <b>${esc(item.product_code)}${item.display_name ? " — " + esc(item.display_name) : ""}</b><br>
+                        <small>Buying: ${money(item.buying_price)}</small>
+                    </span>
+                    <span>
+                        <b>Default selling: ${item.default_selling_price === null || item.default_selling_price === undefined ? "Not set" : money(item.default_selling_price)}</b><br>
+                        <button type="button" class="quiet product-name-edit" data-product-code="${esc(item.product_code)}" data-display-name="${esc(item.display_name || "")}">Edit name</button>
+                        <button type="button" class="quiet product-code-edit" data-product-code="${esc(item.product_code)}" data-display-name="${esc(item.display_name || "")}">Edit code / name</button>
+                        <button type="button" class="quiet product-default-price-edit" data-product-code="${esc(item.product_code)}" data-default-price="${item.default_selling_price ?? ""}">Edit default price</button>
+                        <button type="button" class="quiet product-buying-price-edit" data-product-code="${esc(item.product_code)}" data-buying-price="${item.buying_price ?? ""}">Edit buying price</button>
+                    </span>
+                </div>
+            `).join("") : '<p class="muted">No global product codes yet. Add the first product code above.</p>';
+            return;
+        }
+        if (!fair) return;
         try {
             products = await data(
                 db.from("fair_sales_products")
@@ -2642,8 +2685,9 @@ if (!fairs.length) {
         e.preventDefault();
 
         try {
-            if (role !== "owner" || !fair) {
-                throw Error("Choose a fair as owner.");
+            const productCodeFair = fair || fairs.find(item => item.role === "owner");
+            if (role !== "owner" || !productCodeFair) {
+                throw Error("Create a fair first so the global product code can be linked to your account.");
             }
 
             const productCode = $("code").value.trim().toUpperCase();
@@ -2670,7 +2714,7 @@ if (!fairs.length) {
             // Save the code and default selling price atomically in one database transaction.
             await data(
                 db.rpc("fair_sales_save_price_code", {
-                    p_fair_id: fair.id,
+                    p_fair_id: productCodeFair.id,
                     p_buying_price: buyingPrice,
                     p_product_code: productCode,
                     p_default_selling_price: sellingPrice
@@ -2687,6 +2731,7 @@ if (!fairs.length) {
             e.target.reset();
             updateExpectedProfit();
 
+            await loadGlobalInventory();
             await loadProducts();
 
             msg("Global product code saved and synced across all your fairs.");
