@@ -2406,11 +2406,17 @@ if (!fairs.length) {
 
             await loadFairs();
 
-            $("fairSelect").value = f.id;
             await syncGlobalPriceCodesToFair(f.id);
-            await chooseFair(f.id);
 
-            msg("Fair created. Now add product categories.");
+            if (isFairActive(f)) {
+                $("fairSelect").value = f.id;
+                await chooseFair(f.id);
+                msg("Fair created. Add or review its product categories.");
+            } else {
+                // Keep a future fair available in Fair Management, but never
+                // select it as an active fair or expose its financial dashboard.
+                msg("Upcoming fair saved. Global product codes have been synced. Its sales workspace will open automatically on the start date; assign employees after it becomes active.");
+            }
         } catch (e) {
             msg(e.message, true);
         }
