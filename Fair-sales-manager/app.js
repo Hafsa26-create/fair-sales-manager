@@ -1001,10 +1001,17 @@ if (!fairs.length) {
             </div>
         ` : '<p class="muted">No global product codes found. Add a product code first.</p>';
 
+        const personalDueTotal = (personalHistoryRows || [])
+            .filter(row => row.payment_status === "due")
+            .reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.unit_selling_price || 0), 0);
+        const personalPaidTotal = Math.max(0, totalPersonalRevenue - personalDueTotal);
+
         $("personalSalesSummary").innerHTML = `
             <div class="report">
                 <div>Total personal items sold<b>${totalPersonalItems} pcs</b></div>
                 <div>Total personal revenue<b>${money(totalPersonalRevenue)}</b></div>
+                <div>Amount received (Paid)<b>${money(personalPaidTotal)}</b></div>
+                <div>Payment due<b>${money(personalDueTotal)}</b></div>
                 <div>Total product cost<b>${money(totalPersonalCost)}</b></div>
                 <div>Full personal gross profit<b>${money(totalPersonalProfit)}</b></div>
                 <div>Overall profit margin<b>${totalPersonalRevenue > 0 ? (totalPersonalProfit / totalPersonalRevenue * 100).toFixed(1) : "0.0"}%</b></div>
@@ -1035,8 +1042,9 @@ if (!fairs.length) {
             const cost = Number(row.quantity) * Number(row.unit_buying_price);
             const profit = revenue - cost;
             const margin = revenue > 0 ? (profit / revenue * 100).toFixed(1) : "0.0";
+            const paymentLabel = row.payment_status === "due" ? "Due" : "Paid";
             return `<div class="product-row">
-                <span><b>${esc(row.product_code)}</b><br><small>${esc(day(row.sale_date))} · ${row.quantity} pcs · Sell ${money(row.unit_selling_price)} / Buy ${money(row.unit_buying_price)}</small>${row.note ? `<br><small>${esc(row.note)}</small>` : ""}</span>
+                <span><b>${esc(row.product_code)}</b><br><small>${esc(day(row.sale_date))} · ${row.quantity} pcs · Sell ${money(row.unit_selling_price)} / Buy ${money(row.unit_buying_price)}</small><br><small>Payment: ${paymentLabel}</small>${row.note ? `<br><small>${esc(row.note)}</small>` : ""}</span>
                 <span><b>${money(profit)} profit</b><br><small>${margin}% margin</small></span>
             </div>`;
         }).join("") : '<p class="muted">No personal sales yet.</p>';
@@ -1236,7 +1244,7 @@ if (!fairs.length) {
                 .select("id,product_code,quantity,unit_buying_price,purchase_date,note")
                 .order("purchase_date", { ascending: false }).limit(50)),
             data(db.from("fair_sales_personal_entries")
-                .select("id,product_code,quantity,unit_buying_price,unit_selling_price,sale_date,note")
+                .select("id,product_code,quantity,unit_buying_price,unit_selling_price,sale_date,note,payment_status")
                 .order("sale_date", { ascending: false }).limit(50)),
             data(db.rpc("fair_sales_get_global_purchase_total")),
             data(db.from("fair_sales_stock_adjustments")
@@ -1326,6 +1334,7 @@ if (!fairs.length) {
                 unit_buying_price: Number(item.buying_price),
                 unit_selling_price: selling,
                 sale_date: $("personalDate").value,
+                payment_status: $("personalPaymentStatus").value,
                 note: $("personalNote").value.trim() || null,
                 created_by: user.id
             }));
