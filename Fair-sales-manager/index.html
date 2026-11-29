@@ -469,6 +469,7 @@
             <label>Buying price per piece<input id="personalUnitCost" readonly placeholder="Auto from product code"></label>
             <label>Selling price per piece (৳)<input id="personalPrice" type="number" min="0" step=".01" required></label>
             <label>Sale date<input id="personalDate" type="date" required></label>
+            <label>Payment status<select id="personalPaymentStatus" required><option value="paid">Paid</option><option value="due">Due</option></select></label>
             <label class="span">Note (optional)<input id="personalNote" placeholder="Customer / order / details"></label>
             <div class="report span">
               <div>Sales revenue<b id="personalRevenue">৳0</b></div>
@@ -600,7 +601,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <script defer src="config.js?v=35"></script>
-  <script defer src="app.js?v=73"></script>
+  <script defer src="app.js?v=74"></script>
 
 
   <script>
