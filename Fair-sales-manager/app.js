@@ -1001,6 +1001,10 @@ if (!fairs.length) {
             </div>
         ` : '<p class="muted">No global product codes found. Add a product code first.</p>';
 
+        const totalPersonalItems = (personalHistoryRows || []).reduce((sum, row) => sum + Number(row.quantity || 0), 0);
+        const totalPersonalRevenue = (personalHistoryRows || []).reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.unit_selling_price || 0), 0);
+        const totalPersonalCost = (personalHistoryRows || []).reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.unit_buying_price || 0), 0);
+        const totalPersonalProfit = totalPersonalRevenue - totalPersonalCost;
         const personalDueTotal = (personalHistoryRows || [])
             .filter(row => row.payment_status === "due")
             .reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.unit_selling_price || 0), 0);
@@ -1037,7 +1041,7 @@ if (!fairs.length) {
                 <b>${money(Number(row.quantity) * Number(row.unit_buying_price))}</b>
             </div>`).join("") : '<p class="muted">No purchase entries yet.</p>';
 
-        $("personalHistory").innerHTML = personalHistoryRows.length ? personalHistoryRows.map(row => {
+        $("personalHistory").innerHTML = personalHistoryRows.length ? personalHistoryRows.slice(0, 50).map(row => {
             const revenue = Number(row.quantity) * Number(row.unit_selling_price);
             const cost = Number(row.quantity) * Number(row.unit_buying_price);
             const profit = revenue - cost;
@@ -1243,9 +1247,9 @@ if (!fairs.length) {
             data(db.from("fair_sales_product_purchases")
                 .select("id,product_code,quantity,unit_buying_price,purchase_date,note")
                 .order("purchase_date", { ascending: false }).limit(50)),
-            data(db.from("fair_sales_personal_entries")
+            fetchAllRows(() => db.from("fair_sales_personal_entries")
                 .select("id,product_code,quantity,unit_buying_price,unit_selling_price,sale_date,note,payment_status")
-                .order("sale_date", { ascending: false }).limit(50)),
+                .order("sale_date", { ascending: false })),
             data(db.rpc("fair_sales_get_global_purchase_total")),
             data(db.from("fair_sales_stock_adjustments")
                 .select("id,product_code,quantity_delta,adjustment_date,reason")
