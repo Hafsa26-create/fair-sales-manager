@@ -1,4 +1,4 @@
-const CACHE = "fair-sales-static-v76";
+const CACHE = "fair-sales-static-v77";
 
 const FILES = [
     "./",
